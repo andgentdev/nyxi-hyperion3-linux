@@ -11,6 +11,7 @@ mkdir -p "$D" ~/.local/bin ~/.config/systemd/user ~/.config/nyxi ~/.cache/nyxi
 cp driver/*.py "$D/"
 install -m 755 nyxi-modo ~/.local/bin/nyxi-modo
 install -m 755 dolphin/nyxi-dolphin ~/.local/bin/nyxi-dolphin
+install -m 755 extras/switchbot-tv/tv.py "$D/tv.py"     # optional TV remote, used only if you configure C-button actions
 cp systemd/nyxi-driver.service ~/.config/systemd/user/
 systemctl --user daemon-reload
 systemctl --user enable --now nyxi-driver.service

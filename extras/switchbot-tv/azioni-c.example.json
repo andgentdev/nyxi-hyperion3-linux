@@ -1,0 +1,11 @@
+{
+  "azioni": {
+    "su":       ["~/.local/share/nyxi-hyperion3/tv.py", "vol+"],
+    "giu":      ["~/.local/share/nyxi-hyperion3/tv.py", "vol-"],
+    "meno":     ["~/.local/share/nyxi-hyperion3/tv.py", "power"],
+    "sinistra": ["~/.local/share/nyxi-hyperion3/tv.py", "tasto", "Input"],
+    "destra":   ["~/.local/share/nyxi-hyperion3/tv.py", "tasto", "Input"],
+    "ls":       ["~/.local/share/nyxi-hyperion3/tv.py", "tasto", "Mute"]
+  },
+  "ripeti": ["su", "giu"]
+}

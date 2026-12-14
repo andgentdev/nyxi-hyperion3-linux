@@ -26,6 +26,7 @@ F_MODO = os.path.join(CONF, "modo")
 F_META = os.path.join(CONF, "meta.json")
 F_STATO = os.path.join(CACHE, "stato.json")
 H_SESSIONE, H_INPUT, H_CMD, H_RISP, H_EXT = 0x0005, 0x000E, 0x0016, 0x001A, 0x001E
+HCITOOL = "/usr/local/bin/nyxi-hcitool"
 
 ASSE = (-32768, 32767, 16, 128, 0)
 GRILLETTO = (0, 255, 0, 0, 0)
@@ -51,6 +52,22 @@ TASTI_SEP_R = {
     "c": ui.BTN_C, "sl_r": ui.BTN_TRIGGER_HAPPY1, "sr_r": ui.BTN_TRIGGER_HAPPY1 + 1,
 }
 
+# Azioni col tasto C (facoltative): tieni C (meta' destra) e premi un altro tasto per lanciare un comando,
+# per esempio un telecomando del televisore. Si attivano solo se esiste ~/.config/nyxi/azioni-c.json:
+#   {"azioni": {"su": ["/percorso/tv.py", "vol+"], "meno": ["/percorso/tv.py", "power"]}, "ripeti": ["su", "giu"]}
+# I nomi dei tasti sono quelli di nyxi_report (su, giu, sinistra, destra, meno, piu, ls, rs, a, b, x, y, ...).
+def leggi_azioni_c():
+    try:
+        d = json.load(open(os.path.join(CONF, "azioni-c.json")))
+        azioni = {k: [os.path.expanduser(str(x)) for x in v] for k, v in d.get("azioni", {}).items()
+                  if isinstance(v, list) and v}
+        return azioni, set(d.get("ripeti", []))
+    except (OSError, ValueError, AttributeError):
+        return {}, set()
+
+
+TV_AZIONI, TV_RIPETI = leggi_azioni_c()
+
 
 def log(*a):
     print(time.strftime("%H:%M:%S"), *a, flush=True)
@@ -65,6 +82,7 @@ class Uscita:
         self.pad = {}
         self.stato = {"L": None, "R": None}   # ultimo report decodificato per lato
         self.ascoltatori = []                  # funzioni (lato, report) per il movimento
+        self.tv = {"prima": set(), "tenuto": None, "prossimo": 0.0}   # azioni col tasto C
 
     def leggi_modo(self):
         try:
@@ -127,6 +145,12 @@ class Uscita:
             return
         sin, des = self.stato["L"], self.stato["R"]
         premuti = (sin["tasti"] if sin else set()) | (des["tasti"] if des else set())
+        if TV_AZIONI and ("c" in premuti or self.tv["prima"]) and self._telecomando_tv(premuti):
+            # C tenuto: il pad resta fermo (nessun tasto, stick al centro) e lancia solo i comandi
+            p.aggiorna(tasti={cod: False for cod in TASTI_UNITO.values()},
+                       assi={a: 0 for a in (ui.ABS_X, ui.ABS_Y, ui.ABS_RX, ui.ABS_RY, ui.ABS_Z,
+                                            ui.ABS_RZ, ui.ABS_HAT0X, ui.ABS_HAT0Y)})
+            return
         assi = {
             ui.ABS_X: (sin["sx"] if sin else 0) * 32767, ui.ABS_Y: -(sin["sy"] if sin else 0) * 32767,
             ui.ABS_RX: (des["sx"] if des else 0) * 32767, ui.ABS_RY: -(des["sy"] if des else 0) * 32767,
@@ -135,6 +159,34 @@ class Uscita:
             ui.ABS_HAT0Y: ("giu" in premuti) - ("su" in premuti),
         }
         p.aggiorna(tasti={cod: nome in premuti for nome, cod in TASTI_UNITO.items()}, assi=assi)
+
+    def _telecomando_tv(self, premuti):
+        """Tasto C destro tenuto = i tasti lanciano i comandi di azioni-c.json (es. un telecomando TV).
+        Ritorna True finche' il pad va tenuto muto: da quando C e' premuto a quando sono stati
+        lasciati tutti i tasti, cosi' rilasciando C non arrivano al gioco tasti ancora tenuti."""
+        t = self.tv
+        if "c" not in premuti:
+            t["tenuto"] = None
+            t["prima"] = set(premuti)
+            return bool(premuti)
+        nuovi = premuti - t["prima"]
+        t["prima"] = set(premuti)
+        ora = time.time()
+        azione = None
+        for nome in nuovi:
+            if nome in TV_AZIONI:
+                azione = nome
+                t["tenuto"], t["prossimo"] = (nome, ora + 0.5) if nome in TV_RIPETI else (None, 0.0)
+        if azione is None and t["tenuto"] in premuti and ora >= t["prossimo"]:
+            azione, t["prossimo"] = t["tenuto"], ora + 0.25
+        if azione:
+            try:
+                subprocess.Popen(TV_AZIONI[azione],
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                log("azione C:", azione)
+            except OSError as e:
+                log("azione C:", e)
+        return True
 
 
 class Meta(threading.Thread):
@@ -179,7 +231,7 @@ class Meta(threading.Thread):
                 self.collegata = False
                 a.chiudi()
                 self.uscita.aggiorna(self.lato, None)
-            time.sleep(1.0)
+            time.sleep(0.2)
 
     def _invia(self, a, cmd, attesa=0.5):
         a.comando(H_CMD, nb.PREFISSO + cmd)
@@ -214,9 +266,29 @@ class Meta(threading.Thread):
         if not a.scrivi(H_INPUT + 1, b"\x01\x00"):
             raise ConnectionError("notifiche di input rifiutate")
 
+    def _intervallo_veloce(self):
+        """Chiede al controller Bluetooth un intervallo di 7,5-11,25 ms per questo collegamento.
+        Serve l'aiutante /usr/local/bin/nyxi-hcitool (copia di hcitool con i permessi giusti)."""
+        if not os.access(HCITOOL, os.X_OK):
+            return
+        try:
+            elenco = subprocess.run([HCITOOL, "con"], capture_output=True, text=True, timeout=3).stdout
+            for riga in elenco.splitlines():
+                p = riga.split()
+                if self.mac in p and "handle" in p:
+                    h = p[p.index("handle") + 1]
+                    r = subprocess.run([HCITOOL, "lecup", "--handle", h, "--min", "6", "--max", "9",
+                                        "--latency", "0", "--timeout", "300"],
+                                       capture_output=True, text=True, timeout=3)
+                    log(self.lato, "chiesto intervallo veloce (%.0f Hz): %s" % (
+                        self.frequenza, (r.stderr or r.stdout).strip() or "ok"))
+        except (OSError, subprocess.SubprocessError, ValueError) as e:
+            log(self.lato, "intervallo veloce:", e)
+
     def _leggi(self, a):
         t_freq, n_freq = time.monotonic(), 0
         ultimo = time.monotonic()
+        lenti, ultima_richiesta = 0, 0.0
         while True:
             notifiche = a.pompa(0.5)
             adesso = time.monotonic()
@@ -234,6 +306,12 @@ class Meta(threading.Thread):
             if adesso - t_freq >= 2.0:
                 self.frequenza = n_freq / (adesso - t_freq)
                 t_freq, n_freq = adesso, 0
+                # collegamento lento (parametri vecchi o richiesti dal controller): chiede quello veloce
+                lenti = lenti + 1 if self.frequenza < 50 else 0
+                if lenti >= 2 and adesso - ultima_richiesta > 600:
+                    ultima_richiesta = adesso
+                    lenti = 0
+                    self._intervallo_veloce()
             if adesso - ultimo > 5.0:
                 raise ConnectionError("nessun report da 5 s")
 

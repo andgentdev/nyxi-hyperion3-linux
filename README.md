@@ -11,7 +11,9 @@ console does and exposes:
   `uinput`, so it works in anything that understands a standard pad;
 - **motion for each half**, through a built-in DSU (cemuhook) server on `127.0.0.1:26760`, with a
   **gyroscope reconstructed from the controller's own orientation estimate** (see below);
-- a ready-made **Dolphin profile**: right half = Wii Remote with gyro pointer, left half = Nunchuk.
+- a ready-made **Dolphin profile**: right half = Wii Remote with gyro pointer, left half = Nunchuk;
+- optional **commands on the C button**: hold C and press another button to run a program, for example
+  a TV remote (volume, power, input, mute) through a SwitchBot hub.
 
 Pressing any button on a half is enough to connect it. No SYNC, no pairing.
 
@@ -81,6 +83,39 @@ nyxi-dolphin standard "Name of your usual pad"   # put the previous mapping back
 
 Point with the edge that carries R/ZR towards the screen.
 
+### Commands on the C button (optional)
+
+The C button of the right half has no use on a PC, so the driver can turn it into a modifier: while C
+is held the gamepad sends nothing to the game, and the buttons you list run a command instead. The pad
+stays silent until every button has been released, so nothing leaks into the game when you let go.
+This works in the combined ("unito") mode.
+
+It is off unless `~/.config/nyxi/azioni-c.json` exists:
+
+```json
+{
+  "azioni": {
+    "su":   ["~/.local/share/nyxi-hyperion3/tv.py", "vol+"],
+    "giu":  ["~/.local/share/nyxi-hyperion3/tv.py", "vol-"],
+    "meno": ["~/.local/share/nyxi-hyperion3/tv.py", "power"],
+    "ls":   ["~/.local/share/nyxi-hyperion3/tv.py", "tasto", "Mute"]
+  },
+  "ripeti": ["su", "giu"]
+}
+```
+
+Keys are the driver's button names (`su`, `giu`, `sinistra`, `destra`, `meno`, `piu`, `ls`, `rs`,
+`a`, `b`, `x`, `y`, `l`, `zl`, `r`, `zr`, `home`, `cattura`); values are the command and its
+arguments. Buttons listed in `ripeti` repeat while held. Restart the service after editing the file.
+
+`extras/switchbot-tv/tv.py` is a small infrared remote for a TV behind a SwitchBot hub, using the
+SwitchBot Cloud API: run `extras/switchbot-tv/set-credentials.sh` once to store your token and secret
+(in `~/.config/switchbot/credenziali`, mode 600; never in this repository), then
+`tv.py elenco` to check. Power, volume and channel go to the remote of type TV. Any other button has
+to be learned on a remote of type "Others" and is sent by its exact name with `tv.py tasto "Name"`:
+preset buttons of TV remotes are not reachable through the API. A full example is in
+`extras/switchbot-tv/azioni-c.example.json`.
+
 ## How it works
 
 - **Two Bluetooth identities.** A half advertises as `NYXI NJ22-L/R` (vendor app and firmware
@@ -122,11 +157,16 @@ update, run `bluez/build.sh` and `bluez/install.sh` again.
 | `driver/uinput.py` | virtual input devices through `/dev/uinput` ioctls |
 | `driver/nyxi_ble.py` | command framing and BlueZ scanning helpers |
 | `dolphin/nyxi-dolphin` | writes or restores the Wii Remote 1 profile in Dolphin |
+| `extras/switchbot-tv/` | optional TV remote for the C-button actions, with an example configuration |
 | `bluez/` | the patch, the container build, install and uninstall |
 | `tools/` | scan, GATT dump, a one-shot session test, and the gyro calibration tools |
 
 Settings live in `~/.config/nyxi/` (`modo`, `meta.json` with the two addresses, optional
-`giro.json`), state in `~/.cache/nyxi/stato.json`.
+`giro.json` and `azioni-c.json`), state in `~/.cache/nyxi/stato.json`.
+
+If a half reports below 50 Hz, the driver asks the adapter for a faster connection interval through
+`/usr/local/bin/nyxi-hcitool` (a copy of `hcitool` with `cap_net_admin,cap_net_raw`), when that file
+exists. It is optional, and some adapters refuse the request.
 
 ## Not verified yet
 
@@ -135,6 +175,8 @@ Settings live in `~/.config/nyxi/` (`modo`, `meta.json` with the two addresses, 
 - Any controller other than the base Hyperion 3. The Hyperion 3 Ultra is reported to differ.
 - Genuine Joy-Con 2s. They have a different, simpler path on a PC and are not the target here.
 - Rumble, the C button's console functions, the mouse sensor, NFC: not implemented.
+- The C-button actions were used with a SwitchBot Hub 2 and one TV; the generic configuration file in
+  this repository is a cleaned-up version of that setup and has not been run again as published.
 - The report rate is 15 ms per half; the link could probably go to 7.5 ms.
 
 ## Credits
