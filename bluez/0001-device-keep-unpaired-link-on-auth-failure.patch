@@ -1,0 +1,11 @@
+--- a/src/device.c
++++ b/src/device.c
+@@ -7095,7 +7095,7 @@
+ 	DBG("bonding %p status 0x%02x", bonding, status);
+ 
+ 	device->bonding_status = status;
+-	if (status == MGMT_STATUS_AUTH_FAILED)
++	if (status == MGMT_STATUS_AUTH_FAILED && (bonding || state->paired))
+ 		device_request_disconnect(device, NULL);
+ 
+ 	if (auth && auth->agent)

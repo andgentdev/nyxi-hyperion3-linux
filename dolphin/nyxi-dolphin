@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+"""Imposta il telecomando Wii 1 di Dolphin per il NYXI (destra = Wiimote, sinistra = Nunchuk,
+puntatore e movimento dal server DSU del driver) oppure rimette la configurazione standard.
+
+Uso: nyxi-dolphin nyxi | standard "Nome pad evdev"
+Da lanciare a Dolphin chiuso (Dolphin riscrive i suoi file alla chiusura); non fa nulla se non c e niente da cambiare.
+La cartella di configurazione si puo indicare con la variabile DOLPHIN_CONFIG.
+"""
+import os
+import re
+import sys
+
+D = os.environ.get("DOLPHIN_CONFIG") or next(
+    (p for p in (os.path.expanduser("~/.var/app/org.DolphinEmu.dolphin-emu/config/dolphin-emu"),
+                 os.path.expanduser("~/.config/dolphin-emu")) if os.path.isdir(p)),
+    os.path.expanduser("~/.config/dolphin-emu"))
+F = os.path.join(D, "WiimoteNew.ini")
+SALVATO = os.path.expanduser("~/.config/nyxi/dolphin-wiimote1-standard.txt")
+DSU = "NYXI"
+ACC = ("Up", "Down", "Left", "Right", "Forward", "Backward")
+GIRO = ("Pitch Up", "Pitch Down", "Roll Left", "Roll Right", "Yaw Left", "Yaw Right")
+
+PROFILO = [
+    "Source = 1",
+    "Device = evdev/0/NYXI Hyperion 3",
+    "Buttons/A = `EAST`",
+    "Buttons/B = `Axis 5+` | `SOUTH`",
+    "Buttons/1 = `WEST`",
+    "Buttons/2 = `NORTH`",
+    "Buttons/- = `SELECT`",
+    "Buttons/+ = `START`",
+    "Buttons/Home = `MODE`",
+    "D-Pad/Up = `Axis 17-`",
+    "D-Pad/Down = `Axis 17+`",
+    "D-Pad/Left = `Axis 16-`",
+    "D-Pad/Right = `Axis 16+`",
+    "Shake/X = `TR`",
+    "Shake/Y = `TR`",
+    "Shake/Z = `TR`",
+] + ["IMUAccelerometer/%s = `DSUClient/0/%s:Accel %s`" % (d, DSU, d) for d in ACC] + [
+    "IMUGyroscope/%s = `DSUClient/0/%s:Gyro %s`" % (d, DSU, d) for d in GIRO] + [
+    "IMUIR/Enabled = True",
+    "IMUIR/Total Yaw = 60",
+    "IMUIR/Recenter = `THUMBR`",
+    "Extension = Nunchuk",
+    "Nunchuk/Buttons/C = `TL`",
+    "Nunchuk/Buttons/Z = `Axis 2+`",
+    "Nunchuk/Stick/Up = `Axis 1-`",
+    "Nunchuk/Stick/Down = `Axis 1+`",
+    "Nunchuk/Stick/Left = `Axis 0-`",
+    "Nunchuk/Stick/Right = `Axis 0+`",
+    "Nunchuk/Stick/Calibration = 100.00 141.42 100.00 141.42 100.00 141.42 100.00 141.42",
+    "Nunchuk/Shake/X = `THUMBL`",
+    "Nunchuk/Shake/Y = `THUMBL`",
+    "Nunchuk/Shake/Z = `THUMBL`",
+] + ["Nunchuk/IMUAccelerometer/%s = `DSUClient/1/%s:Accel %s`" % (d, DSU, d) for d in ACC]
+
+SCHEMA = re.compile(r"(^\[Wiimote1\]\n)(.*?)(?=^\[|\Z)", re.M | re.S)
+
+
+def main():
+    modo = sys.argv[1]
+    if not os.path.isfile(F):
+        return
+    t = open(F).read()
+    m = SCHEMA.search(t)
+    if not m:
+        return
+    corpo = [r for r in m.group(2).splitlines() if r.strip()]
+    e_nyxi = any("DSUClient" in r for r in corpo)
+    if modo == "nyxi":
+        if not e_nyxi:
+            os.makedirs(os.path.dirname(SALVATO), exist_ok=True)
+            open(SALVATO, "w").write("\n".join(corpo) + "\n")
+        nuovo = PROFILO
+        dsu = os.path.join(D, "DSUClient.ini")
+        voce = "%s:127.0.0.1:26760;" % DSU
+        s = open(dsu).read() if os.path.isfile(dsu) else ""
+        if voce not in s or "Enabled = True" not in s:
+            open(dsu, "w").write("[Server]\nEnabled = True\nEntries = %s\n" % voce)
+    else:
+        if not e_nyxi or not os.path.isfile(SALVATO):
+            return
+        nome = sys.argv[2]
+        nuovo = [("Device = evdev/0/" + nome) if r.startswith("Device = ") else r
+                 for r in open(SALVATO).read().splitlines() if r.strip()]
+    if nuovo == corpo:
+        return
+    t = SCHEMA.sub(lambda x: x.group(1) + "\n".join(nuovo) + "\n", t, count=1)
+    open(F + ".tmp", "w").write(t)
+    os.replace(F + ".tmp", F)
+    print("nyxi-dolphin: telecomando Wii 1 =", modo)
+
+
+main()

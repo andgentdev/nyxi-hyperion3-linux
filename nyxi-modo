@@ -1,0 +1,9 @@
+#!/bin/bash
+# nyxi-modo [unito|separati]: how the two halves show up. No argument: print the current state.
+#   unito     one Xbox-style pad made of both halves (default)
+#   separati  two pads, "NYXI Hyperion 3 (L)" and "NYXI Hyperion 3 (R)"
+case "$1" in
+  unito|separati) mkdir -p ~/.config/nyxi; echo "$1" > ~/.config/nyxi/modo ;;
+esac
+echo "mode: $(cat ~/.config/nyxi/modo 2>/dev/null || echo unito)"
+cat ~/.cache/nyxi/stato.json 2>/dev/null; echo

@@ -1,0 +1,4 @@
+# Switch 2 controllers (Joy-Con 2 L/R, Pro 2) and NYXI clones over USB: access for the "input" group.
+# Only needed for experiments over the cable; the Bluetooth driver does not use it.
+SUBSYSTEM=="usb", ATTR{idVendor}=="057e", ATTR{idProduct}=="2066|2067|2069", MODE="0660", GROUP="input"
+KERNEL=="hidraw*", ATTRS{idVendor}=="057e", ATTRS{idProduct}=="2066|2067|2069", MODE="0660", GROUP="input"

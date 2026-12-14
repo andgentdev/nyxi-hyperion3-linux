@@ -1,0 +1,11 @@
+[Unit]
+Description=NYXI Hyperion 3 (Joy-Con 2 clone) Bluetooth driver
+
+[Service]
+WorkingDirectory=%h/.local/share/nyxi-hyperion3
+ExecStart=/usr/bin/python3 -u %h/.local/share/nyxi-hyperion3/nyxi_driver.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target
