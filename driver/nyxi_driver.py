@@ -10,6 +10,7 @@ Modalita' (file ~/.config/nyxi/modo, riletto al volo):
 """
 import json
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -149,12 +150,24 @@ class Meta(threading.Thread):
         self.led = 0x01
 
     def run(self):
+        pulisci = True
         while True:
+            if pulisci:
+                # Il kernel ricorda per ogni dispositivo l'ultimo intervallo chiesto dal controller
+                # (anche 30-50 ms) e lo riusa alla riconnessione: togliere il dispositivo da BlueZ
+                # lo azzera, e si riparte dall'intervallo veloce predefinito.
+                try:
+                    subprocess.run(["bluetoothctl", "remove", self.mac], stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL, timeout=5)
+                except (OSError, subprocess.SubprocessError):
+                    pass
+                pulisci = False
             try:
                 a = att.Att(self.mac, timeout=20)
             except OSError:
                 time.sleep(1.0)
                 continue
+            pulisci = True
             try:
                 self._sessione(a)
                 self.collegata = True

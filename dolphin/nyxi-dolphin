@@ -5,6 +5,7 @@ puntatore e movimento dal server DSU del driver) oppure rimette la configurazion
 Uso: nyxi-dolphin nyxi | standard "Nome pad evdev"
 Da lanciare a Dolphin chiuso (Dolphin riscrive i suoi file alla chiusura); non fa nulla se non c e niente da cambiare.
 La cartella di configurazione si puo indicare con la variabile DOLPHIN_CONFIG.
+Profili per singoli giochi: righe "IDGIOCO profilo" in ~/.config/nyxi/dolphin-giochi.txt.
 """
 import os
 import re
@@ -92,4 +93,33 @@ def main():
     print("nyxi-dolphin: telecomando Wii 1 =", modo)
 
 
+GIOCHI = os.path.expanduser("~/.config/nyxi/dolphin-giochi.txt")   # righe "IDGIOCO profilo" (es. RDQPGD NYXI-solo)
+
+
+def per_gioco(modo):
+    """Profili NYXI per singoli giochi: attivi solo quando il NYXI e' il pad in uso."""
+    cartella = os.path.join(os.path.dirname(os.path.dirname(D)), "data", "dolphin-emu", "GameSettings")
+    if not os.path.isfile(GIOCHI) or not os.path.isdir(cartella):
+        return
+    for riga in open(GIOCHI):
+        p = riga.split()
+        if len(p) != 2:
+            continue
+        f = os.path.join(cartella, p[0] + ".ini")
+        t = open(f).read() if os.path.isfile(f) else ""
+        senza = re.sub(r"^WiimoteProfile1 = NYXI.*\n", "", t, flags=re.M)
+        senza = re.sub(r"^\[Controls\]\n(?=\[|\Z)", "", senza, flags=re.M)
+        if modo == "nyxi":
+            nuovo = senza.rstrip("\n") + ("\n" if senza.strip() else "")
+            if "[Controls]" in nuovo:
+                nuovo = nuovo.replace("[Controls]\n", "[Controls]\nWiimoteProfile1 = %s\n" % p[1], 1)
+            else:
+                nuovo += "[Controls]\nWiimoteProfile1 = %s\n" % p[1]
+        else:
+            nuovo = senza
+        if nuovo != t:
+            open(f, "w").write(nuovo)
+
+
+per_gioco(sys.argv[1])
 main()
