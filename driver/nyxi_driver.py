@@ -9,6 +9,7 @@ Modalita' (file ~/.config/nyxi/modo, riletto al volo):
   separati  due pad, "NYXI Hyperion 3 (L)" e "NYXI Hyperion 3 (R)"
 """
 import json
+import socket
 import os
 import subprocess
 import sys
@@ -203,6 +204,7 @@ class Meta(threading.Thread):
 
     def run(self):
         pulisci = True
+        falliti = 0
         while True:
             if pulisci:
                 # Il kernel ricorda per ogni dispositivo l'ultimo intervallo chiesto dal controller
@@ -216,9 +218,22 @@ class Meta(threading.Thread):
                 pulisci = False
             try:
                 a = att.Att(self.mac, timeout=20)
-            except OSError:
-                time.sleep(1.0)
+            except socket.timeout:
+                continue                   # 20 s senza annunci: la meta' e' spenta, si riprova
+            except OSError as e:
+                # Collegamento fallito appena creato (HCI 0x3e "Connection Failed to be
+                # Established"): con alcune chiavette (es. ATS2851) capita spesso se l'altra meta'
+                # e' gia' collegata o si sta collegando. La meta' continua ad annunciarsi per pochi
+                # secondi dopo la pressione di un tasto: riprovare SUBITO, non dopo 1 s, da' molti
+                # piu' tentativi in quella finestra (prima ne entravano 4-5 e spesso fallivano tutti).
+                falliti += 1
+                if falliti in (1, 10, 50) or falliti % 200 == 0:
+                    log(self.lato, "tentativo fallito (%d): %s" % (falliti, e))
+                time.sleep(0.05 if falliti < 40 else 1.0)   # adattatore spento: niente giro a vuoto
                 continue
+            if falliti:
+                log(self.lato, "collegata dopo %d tentativi falliti" % falliti)
+            falliti = 0
             pulisci = True
             try:
                 self._sessione(a)
